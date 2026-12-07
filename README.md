@@ -80,7 +80,8 @@ uv venv && uv pip install -r requirements-dev.txt
 .venv/bin/ruff check .                         # lint + bandit-derived security rules
 .venv/bin/python -m pytest --cov               # tests + repo-wide coverage floor
 .venv/bin/diff-cover coverage.xml --compare-branch=origin/main --fail-under=90   # after --cov-report=xml
-.venv/bin/mutmut run && .venv/bin/python scripts/mutation_gate.py --base origin/main   # ~3 min
+.venv/bin/python scripts/mutation_gate.py --base origin/main --list-targets | xargs .venv/bin/mutmut run
+.venv/bin/python scripts/mutation_gate.py --base origin/main   # scores the mutants on changed lines
 python3 scripts/build-desktop.py               # regenerate desktop/ after editing skills/
 ```
 
@@ -91,7 +92,7 @@ CI (`.github/workflows/`) runs on every PR:
 | ruff | correctness + security lint must pass |
 | pytest | Python 3.9 (the floor), 3.13, 3.14 |
 | coverage | repo-wide floor (`fail_under` in `pyproject.toml`, ratchet it up as tests land); **changed lines ≥ 90%** (diff-cover) |
-| mutation | mutmut over the modules in `[tool.mutmut]`; **mutants on changed lines ≥ 85% killed** (`scripts/mutation_gate.py`) |
+| mutation | mutmut over the functions a PR changed in the `[tool.mutmut]` modules (`--list-targets`); **mutants on changed lines ≥ 85% killed** (`scripts/mutation_gate.py`) |
 | desktop build | committed `desktop/` must equal a fresh `build-desktop.py` run |
 | TruffleHog | no verified or unverifiable secrets in the pushed commits |
 | CodeQL | `security-extended` queries for Python and the workflows themselves |

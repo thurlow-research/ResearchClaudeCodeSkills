@@ -8,9 +8,15 @@ the source line it altered and scores only mutants on lines changed relative
 to a base ref. Untested changed code counts against the score ("no tests"
 mutants are treated as survivors).
 
-Run after `mutmut run`:
+Mutating only what the gate scores keeps CI fast: `--list-targets` prints a
+mutmut name pattern for each function a change touched, so
 
+    python3 scripts/mutation_gate.py --base origin/main --list-targets | xargs mutmut run
     python3 scripts/mutation_gate.py --base origin/main --fail-under 85
+
+runs just those mutants, then scores them. (A bare `mutmut run` works too; it
+just mutates everything.) A mutant on a changed line that was never run fails
+the gate, so a targeting mistake can't pass silently.
 
 Functions that are declarative config rather than logic (argparse wiring,
 JSON schemas) can be excluded in pyproject.toml:
@@ -69,6 +75,38 @@ def function_starts(source: str) -> dict[str, int]:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     starts[f"xǁ{node.name}ǁ{item.name}"] = item.lineno
     return starts
+
+
+def changed_functions(source: str, changed: set[int]) -> list[str]:
+    """mutmut's mangled names of the functions whose body includes a changed line."""
+    names: list[str] = []
+
+    def touched(node) -> bool:
+        return any(node.lineno <= n <= node.end_lineno for n in changed)
+
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and touched(node):
+            names.append(f"x_{node.name}")
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and touched(item):
+                    names.append(f"xǁ{node.name}ǁ{item.name}")
+    return names
+
+
+def targets(base: str, config: dict) -> list[str]:
+    """mutmut name patterns for every changed, non-excluded function."""
+    excluded = set(config.get("exclude_functions", []))
+    out = []
+    for rel in config.get("source_paths", []):
+        changed = changed_lines(base, rel)
+        if not changed:
+            continue
+        module = rel[:-3].replace("/", ".")
+        for name in changed_functions((REPO / rel).read_text(), changed):
+            if name.split("ǁ")[-1].removeprefix("x_") not in excluded:
+                out.append(f"{module}.{name}__mutmut_*")
+    return out
 
 
 def mutant_lines(rel: str) -> dict[str, tuple[str, set[int]]]:
@@ -142,23 +180,35 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="origin/main", help="git ref to diff against")
     ap.add_argument("--fail-under", type=float, default=85.0, help="minimum score (%%) on changed lines")
+    ap.add_argument("--list-targets", action="store_true",
+                    help="print mutmut name patterns for the changed functions, one per line, and exit")
     args = ap.parse_args()
 
     config = load_config()
+    if args.list_targets:
+        for pattern in targets(args.base, config):
+            print(pattern)
+        return 0
     excluded = set(config.get("exclude_functions", []))
-    statuses = mutant_statuses()
+    statuses = None  # read lazily: with no changed functions mutmut may not have run at all
 
-    counted, killed, survivors = 0, 0, []
+    counted, killed, survivors, unchecked = 0, 0, [], []
     for rel in config.get("source_paths", []):
         changed = changed_lines(args.base, rel)
-        if not changed:
+        # Lines outside any function (imports, constants) carry no mutants.
+        if not changed or not changed_functions((REPO / rel).read_text(), changed):
             continue
         module = rel[:-3].replace("/", ".")
         for name, (prefix, lines) in mutant_lines(rel).items():
             func = prefix.split("ǁ")[-1].removeprefix("x_")
             if func in excluded or not lines & changed:
                 continue
+            if statuses is None:
+                statuses = mutant_statuses()
             status = statuses.get(f"{module}.{name}", "not checked")
+            if status == "not checked":
+                unchecked.append(f"{module}.{name}")
+                continue
             if status not in COUNTED:
                 continue
             counted += 1
@@ -167,6 +217,10 @@ def main() -> int:
             else:
                 survivors.append((rel, min(lines & changed), name, status))
 
+    if unchecked:
+        print(f"mutation gate: {len(unchecked)} mutant(s) on changed lines were never run "
+              f"(was mutmut given every --list-targets pattern?), e.g. {unchecked[0]}")
+        return 1
     if not counted:
         print("mutation gate: no mutants on changed lines")
         return 0
