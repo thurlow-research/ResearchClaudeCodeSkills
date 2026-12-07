@@ -27,9 +27,8 @@ Usage:
   python3 pdf_to_text.py --collection KEY --commit      # actually upload the TXT attachments
   python3 pdf_to_text.py --library SLR --fetch ABCD1234=https://arxiv.org/pdf/2501.00001 --commit
 """
-import argparse, hashlib, json, os, runpy, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
+import argparse, hashlib, importlib.util, json, os, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
 from pathlib import Path
-from types import SimpleNamespace
 socket.setdefaulttimeout(120)
 KEY=(os.environ.get("ZOTERO_API_KEY_RW") or os.environ.get("ZOTERO_API_KEY") or os.environ.get("ZOTERO_API_KEY_RO",""))
 LIB=os.environ.get("ZOTERO_LIBRARY_ID","")
@@ -52,8 +51,12 @@ def _zotero_module():
               here.parent.parent / "zotero" / "scripts" / "zotero.py",
               Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
         if p and Path(p).is_file():
-            # run_path hands back the script's globals; its functions keep them.
-            return SimpleNamespace(**runpy.run_path(str(p)))
+            # A real import, not runpy: it reuses cached bytecode, which matters
+            # when the file is mutmut's mutant-laden copy (~100x the size).
+            spec = importlib.util.spec_from_file_location(Path(p).stem, p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
     return None
 
 

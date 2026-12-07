@@ -29,17 +29,16 @@ Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works).
 """
 import argparse
 import difflib
+import importlib.util
 import json
 import os
 import re
-import runpy
 import sys
 import urllib.parse
 import urllib.request
 import urllib.error
 from collections import defaultdict
 from pathlib import Path
-from types import SimpleNamespace
 
 # Set by configure() once the library is resolved — never at import, so --help
 # and argument errors work without any Zotero environment.
@@ -64,8 +63,12 @@ def _zotero_module():
               here.parent.parent / "zotero" / "scripts" / "zotero.py",
               Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
         if p and Path(p).is_file():
-            # run_path hands back the script's globals; its functions keep them.
-            return SimpleNamespace(**runpy.run_path(str(p)))
+            # A real import, not runpy: it reuses cached bytecode, which matters
+            # when the file is mutmut's mutant-laden copy (~100x the size).
+            spec = importlib.util.spec_from_file_location(Path(p).stem, p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
     return None
 
 
