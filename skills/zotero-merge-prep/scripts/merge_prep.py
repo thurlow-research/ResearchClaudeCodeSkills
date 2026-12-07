@@ -29,16 +29,17 @@ Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works).
 """
 import argparse
 import difflib
-import importlib.util
 import json
 import os
 import re
+import runpy
 import sys
 import urllib.parse
 import urllib.request
 import urllib.error
 from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 # Set by configure() once the library is resolved — never at import, so --help
 # and argument errors work without any Zotero environment.
@@ -59,14 +60,12 @@ except Exception:
 def _zotero_module():
     """The sibling zotero skill's zotero.py (for its library registry), or None."""
     here = Path(__file__).resolve().parent
-    for p in (os.environ.get("ZOTERO_PY", ""),
+    for p in (os.environ.get("ZOTERO_PY"),
               here.parent.parent / "zotero" / "scripts" / "zotero.py",
               Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
         if p and Path(p).is_file():
-            spec = importlib.util.spec_from_file_location("_zotero_registry", p)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
+            # run_path hands back the script's globals; its functions keep them.
+            return SimpleNamespace(**runpy.run_path(str(p)))
     return None
 
 
@@ -74,7 +73,6 @@ def resolve_library(name, lib_id, lib_type):
     """(id, type) from --library NAME / --library-id / ZOTERO_LIBRARY_ID, in that
     order of override (an explicit id beats the named one). Exits with the
     configured library names when nothing selects a library."""
-    z = None
     named = {}
     if name:
         z = _zotero_module()
@@ -82,14 +80,15 @@ def resolve_library(name, lib_id, lib_type):
             sys.exit("error: --library needs the zotero skill's zotero.py (set ZOTERO_PY), "
                      "or pass --library-id")
         named = z._resolve_named_library(name)
-    lid = lib_id or named.get("id") or os.environ.get("ZOTERO_LIBRARY_ID", "")
+    lid = lib_id or named.get("id") or os.environ.get("ZOTERO_LIBRARY_ID")
     if not lid:
-        z = z or _zotero_module()
+        z = _zotero_module()
         known = ", ".join(sorted(z._load_registry())) if z else ""
         sys.exit("error: no library selected. Pass --library NAME "
                  f"(configured: {known or 'none'}) or --library-id ID.")
+    # Flag choices and registry types are already lower case; only the env var isn't.
     ltype = (lib_type or named.get("type")
-             or os.environ.get("ZOTERO_LIBRARY_TYPE", "group")).lower()
+             or os.environ.get("ZOTERO_LIBRARY_TYPE", "group").lower())
     if not str(lid).isdigit():
         sys.exit(f"error: library id must be numeric, got {lid!r}")
     if ltype not in ("group", "user"):
@@ -421,20 +420,16 @@ def cmd_prep(a):
                   "Done. All records now share identical metadata + type — run Zotero 'Merge Items' safely."))
 
 
-def _library_args(parser, default):
-    parser.add_argument("--library", default=default,
-                        help="library name from the zotero registry (e.g. SLR, user)")
-    parser.add_argument("--library-id", default=default, help="numeric library id (overrides --library)")
-    parser.add_argument("--library-type", default=default, choices=["group", "user"])
-
-
-def main():
+def build_parser():
     ap = argparse.ArgumentParser()
-    _library_args(ap, None)
-    # Also accepted after the subcommand; SUPPRESS keeps the subparser from
-    # clobbering a value given before it.
+    # The library flags are also accepted after the subcommand; SUPPRESS keeps
+    # the subparser from clobbering a value given before it.
     lib = argparse.ArgumentParser(add_help=False)
-    _library_args(lib, argparse.SUPPRESS)
+    for parser, default in ((ap, None), (lib, argparse.SUPPRESS)):
+        parser.add_argument("--library", default=default,
+                            help="library name from the zotero registry (e.g. SLR, user)")
+        parser.add_argument("--library-id", default=default, help="numeric library id (overrides --library)")
+        parser.add_argument("--library-type", default=default, choices=["group", "user"])
     sub = ap.add_subparsers(dest="cmd", required=True)
     pf = sub.add_parser("find", parents=[lib])
     pf.add_argument("title")
@@ -456,7 +451,11 @@ def main():
     ps2.add_argument("--commit", action="store_true", help="actually write (default: dry-run, no writes)")
     ps2.add_argument("--no-openalex", action="store_true")
     ps2.set_defaults(func=cmd_scan)
-    a = ap.parse_args()
+    return ap
+
+
+def main():
+    a = build_parser().parse_args()
     lib_id, lib_type = resolve_library(a.library, a.library_id, a.library_type)
     configure(lib_id, lib_type)
     print(f"library: {lib_type} {lib_id}", file=sys.stderr)

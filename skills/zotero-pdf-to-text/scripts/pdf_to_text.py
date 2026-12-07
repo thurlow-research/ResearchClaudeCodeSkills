@@ -27,8 +27,9 @@ Usage:
   python3 pdf_to_text.py --collection KEY --commit      # actually upload the TXT attachments
   python3 pdf_to_text.py --library SLR --fetch ABCD1234=https://arxiv.org/pdf/2501.00001 --commit
 """
-import argparse, hashlib, importlib.util, json, os, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
+import argparse, hashlib, json, os, runpy, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
 from pathlib import Path
+from types import SimpleNamespace
 socket.setdefaulttimeout(120)
 KEY=(os.environ.get("ZOTERO_API_KEY_RW") or os.environ.get("ZOTERO_API_KEY") or os.environ.get("ZOTERO_API_KEY_RO",""))
 LIB=os.environ.get("ZOTERO_LIBRARY_ID","")
@@ -47,14 +48,12 @@ H={"Zotero-API-Key":KEY,"Zotero-API-Version":"3"}
 def _zotero_module():
     """The sibling zotero skill's zotero.py (for its library registry), or None."""
     here = Path(__file__).resolve().parent
-    for p in (os.environ.get("ZOTERO_PY", ""),
+    for p in (os.environ.get("ZOTERO_PY"),
               here.parent.parent / "zotero" / "scripts" / "zotero.py",
               Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
         if p and Path(p).is_file():
-            spec = importlib.util.spec_from_file_location("_zotero_registry", p)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
+            # run_path hands back the script's globals; its functions keep them.
+            return SimpleNamespace(**runpy.run_path(str(p)))
     return None
 
 
@@ -62,7 +61,6 @@ def resolve_library(name, lib_id, lib_type):
     """(id, type) from --library NAME / --library-id / ZOTERO_LIBRARY_ID, in that
     order of override (an explicit id beats the named one). Exits with the
     configured library names when nothing selects a library."""
-    z = None
     named = {}
     if name:
         z = _zotero_module()
@@ -72,7 +70,7 @@ def resolve_library(name, lib_id, lib_type):
         named = z._resolve_named_library(name)
     lid = lib_id or named.get("id") or LIB
     if not lid:
-        z = z or _zotero_module()
+        z = _zotero_module()
         known = ", ".join(sorted(z._load_registry())) if z else ""
         sys.exit("error: no library selected. Pass --library NAME "
                  f"(configured: {known or 'none'}) or --library-id ID.")
@@ -183,7 +181,7 @@ def main():
     ap.add_argument("--fetch",help="comma-list of KEY=URL: download an open-access PDF, attach it to KEY, then convert")
     ap.add_argument("--library",help="library name from the zotero registry (e.g. SLR, user)")
     ap.add_argument("--library-id",help="override ZOTERO_LIBRARY_ID / --library (e.g. the SLR group id)")
-    ap.add_argument("--library-type",default=None,choices=["group","user"])
+    ap.add_argument("--library-type",choices=["group","user"])
     a=ap.parse_args()
     set_library(*resolve_library(a.library, a.library_id, a.library_type))
     print(f"library: {TYPE} {LIB}")

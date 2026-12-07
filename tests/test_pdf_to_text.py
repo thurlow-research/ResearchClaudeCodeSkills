@@ -126,6 +126,39 @@ def test_library_name_without_zotero_skill(p2t, monkeypatch, tmp_path):
                               "or pass --library-id")
 
 
+def test_named_library_carries_its_own_type(p2t, monkeypatch, capsys):
+    monkeypatch.setenv("ZOTERO_USER_ID", "42")
+    monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", "--library", "user"])
+    with pytest.raises(SystemExit):
+        p2t.main()
+    assert capsys.readouterr().out.splitlines() == ["library: user 42"]
+
+
+def test_zotero_py_search_order(p2t, monkeypatch, tmp_path, isolated_env):
+    elsewhere = str(tmp_path / "a" / "b" / "pdf_to_text.py")
+    monkeypatch.setattr(p2t, "__file__", elsewhere)
+    fake = tmp_path / "fake_zotero.py"
+    fake.write_text("MARKER = 'env'\n")
+    monkeypatch.setenv("ZOTERO_PY", str(fake))
+    assert p2t._zotero_module().MARKER == "env"
+    monkeypatch.delenv("ZOTERO_PY")
+    installed = isolated_env / "home" / ".claude" / "skills" / "zotero" / "scripts" / "zotero.py"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("MARKER = 'installed'\n")
+    assert p2t._zotero_module().MARKER == "installed"
+
+
+def test_no_library_and_no_zotero_skill(p2t, monkeypatch):
+    monkeypatch.delenv("ZOTERO_LIBRARY_ID")
+    monkeypatch.setattr(p2t, "LIB", "")
+    monkeypatch.setattr(p2t, "_zotero_module", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["pdf_to_text.py"])
+    with pytest.raises(SystemExit) as exc:
+        p2t.main()
+    assert str(exc.value) == ("error: no library selected. Pass --library NAME "
+                              "(configured: none) or --library-id ID.")
+
+
 def test_set_library_rebuilds_base(p2t):
     p2t.set_library("6505702", "group")
     assert (p2t.LIB, p2t.TYPE, p2t.BASE) == ("6505702", "group", "https://api.zotero.org/groups/6505702")
@@ -327,6 +360,8 @@ def test_help_documents_new_options(p2t, monkeypatch, capsys):
         p2t.main()
     out = " ".join(capsys.readouterr().out.split())
     assert "comma-list of KEY=URL: download an open-access PDF, attach it to KEY, then convert" in out
-    assert "override ZOTERO_LIBRARY_ID / --library (e.g. the SLR group id)" in out
-    assert "library name from the zotero registry (e.g. SLR, user)" in out
+    # Exact neighbours on both sides, so a mutated help string can't pass as a substring.
+    assert ("--library LIBRARY library name from the zotero registry (e.g. SLR, user) "
+            "--library-id LIBRARY_ID override ZOTERO_LIBRARY_ID / --library (e.g. the SLR group id) "
+            "--library-type {group,user}") in out
     assert "--library-type {group,user}" in out

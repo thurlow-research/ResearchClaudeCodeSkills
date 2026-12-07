@@ -60,6 +60,7 @@ ignore = [
 source_paths = [
     "mcp/research_mcp.py",
     "skills/zotero/scripts/zotero.py",
+    "skills/zotero-merge-prep/scripts/merge_prep.py",
     "skills/zotero-pdf-to-text/scripts/pdf_to_text.py",
     "skills/zotero-version-upgrade/scripts/upgrade_version.py",
 ]
@@ -68,6 +69,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_zotero_plan_input.py",
     "tests/test_research_mcp.py",
     "tests/test_pdf_to_text.py",
+    "tests/test_merge_prep.py",
     "tests/test_upgrade_version.py",
 ]
 

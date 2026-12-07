@@ -124,3 +124,60 @@ def test_library_name_without_zotero_skill(mp, monkeypatch):
     # --library-id needs no registry at all.
     assert run(mp, monkeypatch, "--library-id", "777", "prep", "--keys", "K") == \
         "https://api.zotero.org/groups/777/items/K"
+
+
+def test_zotero_py_from_installed_skills(mp, monkeypatch, tmp_path, isolated_env):
+    monkeypatch.setattr(mp, "__file__", str(tmp_path / "a" / "b" / "merge_prep.py"))
+    installed = isolated_env / "home" / ".claude" / "skills" / "zotero" / "scripts" / "zotero.py"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("MARKER = 'installed'\n")
+    assert mp._zotero_module().MARKER == "installed"
+
+
+def test_no_library_and_no_zotero_skill(mp, monkeypatch):
+    monkeypatch.setattr(mp, "_zotero_module", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["merge_prep.py", "find", "x"])
+    with pytest.raises(SystemExit) as exc:
+        mp.main()
+    assert str(exc.value) == ("error: no library selected. Pass --library NAME "
+                              "(configured: none) or --library-id ID.")
+
+
+def test_configure_sets_base_and_write_key(mp, monkeypatch, capsys):
+    monkeypatch.setenv("ZOTERO_API_KEY_RO", "ro")
+    monkeypatch.setenv("ZOTERO_API_KEY", "legacy")
+    mp.configure("1", "user")
+    assert (mp.BASE, mp.H) == ("https://api.zotero.org/users/1",
+                               {"Zotero-API-Key": "legacy", "Zotero-API-Version": "3"})
+    monkeypatch.setenv("ZOTERO_API_KEY_RW", "rw")
+    mp.configure("2", "group")
+    assert (mp.BASE, mp.H["Zotero-API-Key"]) == ("https://api.zotero.org/groups/2", "rw")
+    monkeypatch.delenv("ZOTERO_API_KEY_RW")
+    monkeypatch.delenv("ZOTERO_API_KEY")
+    mp.configure("3", "group")
+    assert mp.H["Zotero-API-Key"] == "ro"
+    monkeypatch.delenv("ZOTERO_API_KEY_RO")
+    mp.configure("4", "group")
+    assert mp.H["Zotero-API-Key"] == ""
+
+
+def test_main_reports_library_on_stderr(mp, monkeypatch, capsys):
+    monkeypatch.setenv("ZOTERO_LIBRARY_ID", "555")
+    run(mp, monkeypatch, "prep", "--keys", "K")
+    out = capsys.readouterr()
+    assert (out.out, out.err) == ("", "library: group 555\n")
+
+
+def test_no_library_lists_every_configured_name(mp, monkeypatch):
+    monkeypatch.setenv("ZOTERO_SLR_LIBRARY_ID", "6505702")
+    monkeypatch.setenv("ZOTERO_USER_ID", "42")
+    monkeypatch.setattr(sys, "argv", ["merge_prep.py", "find", "x"])
+    with pytest.raises(SystemExit) as exc:
+        mp.main()
+    assert "(configured: SLR, user)" in str(exc.value)
+
+
+def test_env_library_type_is_case_insensitive(mp, monkeypatch):
+    monkeypatch.setenv("ZOTERO_LIBRARY_ID", "555")
+    monkeypatch.setenv("ZOTERO_LIBRARY_TYPE", "User")
+    assert run(mp, monkeypatch, "prep", "--keys", "K") == "https://api.zotero.org/users/555/items/K"
