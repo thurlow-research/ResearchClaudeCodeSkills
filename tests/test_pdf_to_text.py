@@ -67,9 +67,63 @@ def test_import_without_library_id_does_not_crash(monkeypatch):
         monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", "--items", "K"])
         with pytest.raises(SystemExit) as exc:
             module.main()
-        assert str(exc.value) == "no library: set ZOTERO_LIBRARY_ID or pass --library-id"
+        assert str(exc.value) == ("error: no library selected. Pass --library NAME "
+                                  "(configured: none) or --library-id ID.")
     finally:
         socket.setdefaulttimeout(previous)
+
+
+def test_named_library_from_registry(p2t, monkeypatch, capsys):
+    monkeypatch.setenv("ZOTERO_SLR_LIBRARY_ID", "6505702")
+    monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", "--library", "slr"])
+    with pytest.raises(SystemExit) as exc:
+        p2t.main()
+    assert str(exc.value) == "need --collection, --items, or --fetch"
+    assert capsys.readouterr().out.splitlines() == ["library: group 6505702"]
+
+
+def test_unset_library_lists_configured_names(monkeypatch):
+    monkeypatch.setenv("ZOTERO_SLR_LIBRARY_ID", "6505702")
+    monkeypatch.setenv("ZOTERO_USER_ID", "42")
+    previous = socket.getdefaulttimeout()
+    try:
+        module = load_script(SCRIPT)
+        monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", "--items", "K"])
+        with pytest.raises(SystemExit) as exc:
+            module.main()
+        assert "(configured: SLR, user)" in str(exc.value)
+    finally:
+        socket.setdefaulttimeout(previous)
+
+
+@pytest.mark.parametrize("argv,env,expected", [
+    (["--library-id", "../x"], {}, "error: library id must be numeric, got '../x'"),
+    ([], {"ZOTERO_LIBRARY_TYPE": "team"}, "error: library type must be 'group' or 'user', got 'team'"),
+])
+def test_library_validation(argv, env, expected, monkeypatch):
+    monkeypatch.setenv("ZOTERO_LIBRARY_ID", "1234567")
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    previous = socket.getdefaulttimeout()
+    try:
+        module = load_script(SCRIPT)
+        monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", *argv])
+        with pytest.raises(SystemExit) as exc:
+            module.main()
+        assert str(exc.value) == expected
+    finally:
+        socket.setdefaulttimeout(previous)
+
+
+def test_library_name_without_zotero_skill(p2t, monkeypatch, tmp_path):
+    monkeypatch.setenv("ZOTERO_PY", str(tmp_path / "absent.py"))
+    monkeypatch.setattr(p2t, "__file__", str(tmp_path / "a" / "b" / "pdf_to_text.py"))
+    assert p2t._zotero_module() is None
+    monkeypatch.setattr(sys, "argv", ["pdf_to_text.py", "--library", "SLR"])
+    with pytest.raises(SystemExit) as exc:
+        p2t.main()
+    assert str(exc.value) == ("error: --library needs the zotero skill's zotero.py (set ZOTERO_PY), "
+                              "or pass --library-id")
 
 
 def test_set_library_rebuilds_base(p2t):
@@ -273,5 +327,6 @@ def test_help_documents_new_options(p2t, monkeypatch, capsys):
         p2t.main()
     out = " ".join(capsys.readouterr().out.split())
     assert "comma-list of KEY=URL: download an open-access PDF, attach it to KEY, then convert" in out
-    assert "override ZOTERO_LIBRARY_ID (e.g. the SLR group id)" in out
+    assert "override ZOTERO_LIBRARY_ID / --library (e.g. the SLR group id)" in out
+    assert "library name from the zotero registry (e.g. SLR, user)" in out
     assert "--library-type {group,user}" in out

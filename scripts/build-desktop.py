@@ -117,17 +117,17 @@ export OPENALEX_MAILTO="you@example.edu"   # your email — polite pool
     "zotero-merge-prep": [
         (
             """## Setup
-Env: `ZOTERO_API_KEY`, `ZOTERO_LIBRARY_ID`, `ZOTERO_LIBRARY_TYPE` (`group`|`user`).
+Env: `ZOTERO_API_KEY_RW` (a **WRITE** key; legacy `ZOTERO_API_KEY` still works).
 Optional: `OPENALEX_MAILTO` — enables OpenAlex gap-filling (via the `openalex` skill).""",
             """## Setup
-Required: `ZOTERO_API_KEY` (a **WRITE** key — this edits records), `ZOTERO_LIBRARY_ID`,
-`ZOTERO_LIBRARY_TYPE` (`group`|`user`). Optional: `OPENALEX_MAILTO`, `OPENALEX_API_KEY`
-— enable OpenAlex gap-filling.
+Required: `ZOTERO_API_KEY_RW` (a **WRITE** key — this edits records) and the library's
+id variable (`ZOTERO_<NAME>_LIBRARY_ID`, or `ZOTERO_USER_ID` for the personal library).
+Optional: `OPENALEX_MAILTO`, `OPENALEX_API_KEY` — enable OpenAlex gap-filling.
 
 """
             + block(
                 ZOTERO_KEYS + "\nOPENALEX_MAILTO=you@example.edu",
-                'ZOTERO_API_KEY=... ZOTERO_LIBRARY_ID=... ZOTERO_LIBRARY_TYPE=group \\\n  python3 scripts/merge_prep.py find "TITLE"',
+                'ZOTERO_API_KEY_RW=... ZOTERO_SLR_LIBRARY_ID=... \\\n  python3 scripts/merge_prep.py --library SLR find "TITLE"',
             ),
         ),
     ],
@@ -183,18 +183,17 @@ conversation instead.""",
     "zotero-pdf-to-text": [
         (
             """## Setup
-Env: `ZOTERO_API_KEY` (a **WRITE** key — this creates attachments), `ZOTERO_LIBRARY_ID`,
-`ZOTERO_LIBRARY_TYPE` (`group`|`user`). Requires **`pdftotext`** (poppler) on PATH.
-Because it writes, confirm a library backup first (Zotero `File → Export Library`).""",
+Env: `ZOTERO_API_KEY_RW` (a **WRITE** key — this creates attachments; legacy
+`ZOTERO_API_KEY` still works). Requires **`pdftotext`** (poppler) on PATH.""",
             """## Setup
-Required: `ZOTERO_API_KEY` (a **WRITE** key — this creates attachments), `ZOTERO_LIBRARY_ID`,
-`ZOTERO_LIBRARY_TYPE` (`group`|`user`). Requires **`pdftotext`** (poppler) on PATH.
-Because it writes, confirm a library backup first (Zotero `File → Export Library`).
+Required: `ZOTERO_API_KEY_RW` (a **WRITE** key — this creates attachments) and the
+library's id variable (`ZOTERO_<NAME>_LIBRARY_ID`, or `ZOTERO_USER_ID` for the personal
+library). Requires **`pdftotext`** (poppler) on PATH.
 
 """
             + block(
                 ZOTERO_KEYS,
-                "ZOTERO_API_KEY=... ZOTERO_LIBRARY_ID=... ZOTERO_LIBRARY_TYPE=group \\\n  python3 scripts/pdf_to_text.py --collection KEY --limit 1",
+                "ZOTERO_API_KEY_RW=... ZOTERO_SLR_LIBRARY_ID=... \\\n  python3 scripts/pdf_to_text.py --library SLR --collection KEY --limit 1",
             )
             + """
 

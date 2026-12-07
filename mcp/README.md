@@ -15,8 +15,8 @@ Locally-installed MCP servers *are* proxied into cloud sessions, surfacing as
 `mcp__remote-devices__{server}__*`. So a server running here can hold the keys and do the
 work, while the cloud session only ever sees tool calls and results.
 
-macOS GUI apps don't source `~/.zshrc`, so the server hydrates itself: at startup it runs
-`$SHELL -l -i -c 'env -0'`, harvests the credential variables, and merges in anything it's
+macOS GUI apps don't source the shell profile, so the server hydrates itself: at startup it runs
+`$SHELL -l -i -c 'env -0'` (which reads `~/.zshenv`, `~/.zprofile` and `~/.zshrc`), harvests the credential variables, and merges in anything it's
 missing. Variables already set (e.g. via an `env` block in the client config) win.
 
 **The keys are still used.** Semantic Scholar's anonymous pool is shared and returns 429s
@@ -54,7 +54,7 @@ paths are untouched.
 ## Install
 
 ```sh
-# 1. keys in ~/.zshrc (this repo commits none — see the root README's Security section)
+# 1. keys in your shell profile, e.g. ~/.zshenv or ~/.zshrc (this repo commits none — see the root README's Security section)
 # Create the keys account-wide (personal library + all groups): one RO/RW pair
 # then covers every library — no per-library or per-collection keys.
 export ZOTERO_API_KEY_RO=...

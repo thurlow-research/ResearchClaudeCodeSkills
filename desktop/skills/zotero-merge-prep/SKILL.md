@@ -14,9 +14,9 @@ and its published journal/conference version never appear as duplicates at all.
 complete* metadata and the *same* item type. Then the merge can't drop anything.
 
 ## Setup
-Required: `ZOTERO_API_KEY` (a **WRITE** key — this edits records), `ZOTERO_LIBRARY_ID`,
-`ZOTERO_LIBRARY_TYPE` (`group`|`user`). Optional: `OPENALEX_MAILTO`, `OPENALEX_API_KEY`
-— enable OpenAlex gap-filling.
+Required: `ZOTERO_API_KEY_RW` (a **WRITE** key — this edits records) and the library's
+id variable (`ZOTERO_<NAME>_LIBRARY_ID`, or `ZOTERO_USER_ID` for the personal library).
+Optional: `OPENALEX_MAILTO`, `OPENALEX_API_KEY` — enable OpenAlex gap-filling.
 
 ## Credentials in this environment (Claude Desktop / claude.ai)
 
@@ -37,8 +37,8 @@ Read the values from the instructions and pass them **inline as environment vari
 every script invocation**:
 
 ```
-ZOTERO_API_KEY=... ZOTERO_LIBRARY_ID=... ZOTERO_LIBRARY_TYPE=group \
-  python3 scripts/merge_prep.py find "TITLE"
+ZOTERO_API_KEY_RW=... ZOTERO_SLR_LIBRARY_ID=... \
+  python3 scripts/merge_prep.py --library SLR find "TITLE"
 ```
 
 Rules:
@@ -46,8 +46,17 @@ Rules:
 - If a required key is missing from the project/global instructions, ask the user to add
   it there (or paste it in chat for this conversation only). Do not invent values.
 
+**Pick the library with `--library NAME`** (e.g. `--library SLR`, `--library user`), the
+same names the `zotero` skill uses: its registry (`~/.config/claude-zotero/libraries.yml`
+plus `ZOTERO_<NAME>_LIBRARY_ID` env vars, `ZOTERO_USER_ID` for the personal library).
+`--library-id ID` / `--library-type group|user` override it. With neither, the legacy
+`ZOTERO_LIBRARY_ID` / `ZOTERO_LIBRARY_TYPE` are used; with nothing set it exits and lists
+the configured names. The flags work before or after the subcommand.
+`--library` needs the `zotero` skill installed alongside (it reuses its registry code);
+`--library-id` doesn't.
+
 ## Commands
-Invoke with `python3 scripts/merge_prep.py <cmd>`:
+Invoke with `python3 scripts/merge_prep.py --library NAME <cmd>`:
 
 | Command | What it does |
 |---|---|
@@ -75,14 +84,14 @@ merge API endpoint — merging stays a client action; this skill only preps.)
 ## Recipes
 ```
 # see what would consolidate
-python3 scripts/merge_prep.py find "MetaGPT: meta programming for a multi-agent collaborative framework"
+python3 scripts/merge_prep.py --library SLR find "MetaGPT: meta programming for a multi-agent collaborative framework"
 
-# preview then apply
-python3 scripts/merge_prep.py prep "Attention is all you need" --dry-run
-python3 scripts/merge_prep.py prep "Attention is all you need"
+# preview (the default), then apply
+python3 scripts/merge_prep.py --library SLR prep "Attention is all you need"
+python3 scripts/merge_prep.py --library SLR prep "Attention is all you need" --commit
 
 # titles differ (OCR/caps/variant) — specify the records yourself
-python3 scripts/merge_prep.py prep --keys AUS8GZVE,JAHHFHPN,H2BEFSP9
+python3 scripts/merge_prep.py --library SLR prep --keys AUS8GZVE,JAHHFHPN,H2BEFSP9
 ```
 
 ## Notes

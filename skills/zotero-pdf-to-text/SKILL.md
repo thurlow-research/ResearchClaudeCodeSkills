@@ -10,17 +10,23 @@ and more reliable on plain text than on PDFs. This skill gives every item a `.tx
 sibling to its `.pdf`, in place, synced through Zotero.
 
 ## Setup
-Env: `ZOTERO_API_KEY` (a **WRITE** key — this creates attachments), `ZOTERO_LIBRARY_ID`,
-`ZOTERO_LIBRARY_TYPE` (`group`|`user`). Requires **`pdftotext`** (poppler) on PATH.
+Env: `ZOTERO_API_KEY_RW` (a **WRITE** key — this creates attachments; legacy
+`ZOTERO_API_KEY` still works). Requires **`pdftotext`** (poppler) on PATH.
+
+Pick the library with **`--library NAME`** (e.g. `--library SLR`), resolved through the
+`zotero` skill's registry (`~/.config/claude-zotero/libraries.yml` plus
+`ZOTERO_<NAME>_LIBRARY_ID` env vars). `--library-id` / `--library-type` override it; with
+neither, the legacy `ZOTERO_LIBRARY_ID` / `ZOTERO_LIBRARY_TYPE` are used.
+
 Because it writes, confirm a library backup first (Zotero `File → Export Library`).
 
 ## Usage
 ```
-python3 scripts/pdf_to_text.py --collection KEY[,KEY...]   # DRY-RUN (default): convert, don't upload
-python3 scripts/pdf_to_text.py --items KEY[,KEY...]        # explicit parent item keys
-python3 scripts/pdf_to_text.py --collection KEY --limit 1 --commit   # ALWAYS test 1 first
-python3 scripts/pdf_to_text.py --collection KEY --commit   # upload the TXT attachments
-python3 scripts/pdf_to_text.py --fetch KEY=URL[,KEY=URL...] --commit # attach an open-access PDF, then convert
+python3 scripts/pdf_to_text.py --library SLR --collection KEY[,KEY...]   # DRY-RUN (default): convert, don't upload
+python3 scripts/pdf_to_text.py --library SLR --items KEY[,KEY...]        # explicit parent item keys
+python3 scripts/pdf_to_text.py --library SLR --collection KEY --limit 1 --commit   # ALWAYS test 1 first
+python3 scripts/pdf_to_text.py --library SLR --collection KEY --commit   # upload the TXT attachments
+python3 scripts/pdf_to_text.py --library SLR --fetch KEY=URL[,KEY=URL...] --commit # attach an open-access PDF, then convert
 ```
 
 ## Items with no PDF: finding one (Scite, optional)

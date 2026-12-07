@@ -13,8 +13,10 @@ a failed upload deletes its half-created attachment so retries stay clean.
 attaches it to KEY as "Full Text PDF" via the same upload flow, then converts it.
 Anything that isn't a real PDF (paywall or landing page) is refused, not attached.
 
-Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works), ZOTERO_LIBRARY_ID, ZOTERO_LIBRARY_TYPE (group|user). DRY-RUN by default; pass --commit to upload.
---library-id / --library-type override the env (the env default is often the personal library).
+Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works). DRY-RUN by default; pass --commit to upload.
+Library: --library NAME (e.g. SLR, user) picks a library from the zotero skill's registry
+(~/.config/claude-zotero/libraries.yml plus ZOTERO_<NAME>_LIBRARY_ID env vars).
+--library-id / --library-type override it. With neither, ZOTERO_LIBRARY_ID / ZOTERO_LIBRARY_TYPE are used.
 Requires: pdftotext (poppler) on PATH.
 
 Usage:
@@ -23,9 +25,9 @@ Usage:
   python3 pdf_to_text.py --collection KEY --limit 1     # validation batch (test 1 first!)
   python3 pdf_to_text.py --collection KEY               # DRY-RUN (default): convert, do NOT upload
   python3 pdf_to_text.py --collection KEY --commit      # actually upload the TXT attachments
-  python3 pdf_to_text.py --library-id 6505702 --fetch ABCD1234=https://arxiv.org/pdf/2501.00001 --commit
+  python3 pdf_to_text.py --library SLR --fetch ABCD1234=https://arxiv.org/pdf/2501.00001 --commit
 """
-import argparse, hashlib, json, os, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
+import argparse, hashlib, importlib.util, json, os, subprocess, sys, tempfile, time, urllib.parse, urllib.request, urllib.error, socket
 from pathlib import Path
 socket.setdefaulttimeout(120)
 KEY=(os.environ.get("ZOTERO_API_KEY_RW") or os.environ.get("ZOTERO_API_KEY") or os.environ.get("ZOTERO_API_KEY_RO",""))
@@ -40,6 +42,48 @@ def set_library(lib_id, lib_type):
     LIB, TYPE = lib_id, lib_type
     BASE = f"https://api.zotero.org/{'groups' if TYPE=='group' else 'users'}/{LIB}"
 H={"Zotero-API-Key":KEY,"Zotero-API-Version":"3"}
+
+
+def _zotero_module():
+    """The sibling zotero skill's zotero.py (for its library registry), or None."""
+    here = Path(__file__).resolve().parent
+    for p in (os.environ.get("ZOTERO_PY", ""),
+              here.parent.parent / "zotero" / "scripts" / "zotero.py",
+              Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
+        if p and Path(p).is_file():
+            spec = importlib.util.spec_from_file_location("_zotero_registry", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+def resolve_library(name, lib_id, lib_type):
+    """(id, type) from --library NAME / --library-id / ZOTERO_LIBRARY_ID, in that
+    order of override (an explicit id beats the named one). Exits with the
+    configured library names when nothing selects a library."""
+    z = None
+    named = {}
+    if name:
+        z = _zotero_module()
+        if z is None:
+            sys.exit("error: --library needs the zotero skill's zotero.py (set ZOTERO_PY), "
+                     "or pass --library-id")
+        named = z._resolve_named_library(name)
+    lid = lib_id or named.get("id") or LIB
+    if not lid:
+        z = z or _zotero_module()
+        known = ", ".join(sorted(z._load_registry())) if z else ""
+        sys.exit("error: no library selected. Pass --library NAME "
+                 f"(configured: {known or 'none'}) or --library-id ID.")
+    ltype = (lib_type or named.get("type") or TYPE).lower()
+    if not str(lid).isdigit():
+        sys.exit(f"error: library id must be numeric, got {lid!r}")
+    if ltype not in ("group", "user"):
+        sys.exit(f"error: library type must be 'group' or 'user', got {ltype!r}")
+    return str(lid), ltype
+
+
 STORAGE=Path.home()/"Zotero"/"storage"
 
 
@@ -137,12 +181,11 @@ def main():
     ap.add_argument("--dry-run",action="store_true")
     ap.add_argument("--commit",action="store_true",help="actually upload TXTs (default: dry-run, no writes)")
     ap.add_argument("--fetch",help="comma-list of KEY=URL: download an open-access PDF, attach it to KEY, then convert")
-    ap.add_argument("--library-id",help="override ZOTERO_LIBRARY_ID (e.g. the SLR group id)")
+    ap.add_argument("--library",help="library name from the zotero registry (e.g. SLR, user)")
+    ap.add_argument("--library-id",help="override ZOTERO_LIBRARY_ID / --library (e.g. the SLR group id)")
     ap.add_argument("--library-type",default=None,choices=["group","user"])
     a=ap.parse_args()
-    if a.library_id or a.library_type:
-        set_library(a.library_id or LIB, a.library_type or TYPE)
-    if not LIB: sys.exit("no library: set ZOTERO_LIBRARY_ID or pass --library-id")
+    set_library(*resolve_library(a.library, a.library_id, a.library_type))
     print(f"library: {TYPE} {LIB}")
     if a.fetch:
         keys=[]
