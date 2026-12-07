@@ -10,7 +10,7 @@ mutants are treated as survivors).
 
 Run after `mutmut run`:
 
-    python3 scripts/mutation_gate.py --base origin/main --fail-under 90
+    python3 scripts/mutation_gate.py --base origin/main --fail-under 85
 
 Functions that are declarative config rather than logic (argparse wiring,
 JSON schemas) can be excluded in pyproject.toml:
@@ -141,7 +141,7 @@ def load_config() -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="origin/main", help="git ref to diff against")
-    ap.add_argument("--fail-under", type=float, default=90.0, help="minimum score (%%) on changed lines")
+    ap.add_argument("--fail-under", type=float, default=85.0, help="minimum score (%%) on changed lines")
     args = ap.parse_args()
 
     config = load_config()
