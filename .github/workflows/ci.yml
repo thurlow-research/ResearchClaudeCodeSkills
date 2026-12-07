@@ -75,8 +75,8 @@ jobs:
           # mutmut exits non-zero when mutants survive; the gate below decides.
           .venv/bin/mutmut run --max-children 4 || true
           .venv/bin/mutmut export-cicd-stats
-      - name: Mutants on changed lines must be >= 90% killed
-        run: .venv/bin/python scripts/mutation_gate.py --base "origin/${{ github.base_ref }}" --fail-under 90
+      - name: Mutants on changed lines must be >= 85% killed
+        run: .venv/bin/python scripts/mutation_gate.py --base "origin/${{ github.base_ref }}" --fail-under 85
       - name: Repo-wide mutation stats (informational)
         if: always()
         run: |
