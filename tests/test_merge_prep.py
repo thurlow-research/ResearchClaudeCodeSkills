@@ -181,3 +181,37 @@ def test_env_library_type_is_case_insensitive(mp, monkeypatch):
     monkeypatch.setenv("ZOTERO_LIBRARY_ID", "555")
     monkeypatch.setenv("ZOTERO_LIBRARY_TYPE", "User")
     assert run(mp, monkeypatch, "prep", "--keys", "K") == "https://api.zotero.org/users/555/items/K"
+
+
+def _skill_tree(root, *skills):
+    """root/<skill>/scripts/ for each skill; openalex gets an openalex.py."""
+    for s in skills:
+        (root / s / "scripts").mkdir(parents=True)
+    if "openalex" in skills:
+        (root / "openalex" / "scripts" / "openalex.py").write_text("")
+    return root / "zotero-merge-prep" / "scripts" / "merge_prep.py"
+
+
+def test_openalex_found_next_to_this_skill(mp):
+    # In the repo (and any copied install), the sibling skill is used.
+    from conftest import REPO
+    assert mp._openalex_dir() == REPO / "skills" / "openalex" / "scripts"
+    assert mp.HAVE_OA is True
+
+
+def test_openalex_sibling_wins_over_claude_install(mp, isolated_env):
+    here = _skill_tree(isolated_env / "codex", "zotero-merge-prep", "openalex")
+    _skill_tree(isolated_env / "home" / ".claude" / "skills", "openalex")
+    assert mp._openalex_dir(here) == isolated_env / "codex" / "openalex" / "scripts"
+
+
+def test_openalex_falls_back_to_claude_install(mp, isolated_env):
+    here = _skill_tree(isolated_env / "codex", "zotero-merge-prep")
+    _skill_tree(isolated_env / "home" / ".claude" / "skills", "openalex")
+    assert mp._openalex_dir(here) == isolated_env / "home" / ".claude" / "skills" / "openalex" / "scripts"
+
+
+def test_openalex_dir_needs_the_script_not_just_the_folder(mp, isolated_env):
+    here = _skill_tree(isolated_env / "codex", "zotero-merge-prep")
+    (isolated_env / "codex" / "openalex" / "scripts").mkdir(parents=True)
+    assert mp._openalex_dir(here) is None
