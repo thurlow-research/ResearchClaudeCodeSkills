@@ -8,7 +8,8 @@ Cowork sessions run in an ephemeral cloud container that cannot see your Mac's
 shell profile, so API keys had to be pasted into the Claude instructions to
 reach the skills. This server flips that around: it runs *on your Mac*, gets
 proxied into cloud sessions over the device bridge, and hydrates its own
-environment from your login shell. Keys live in ~/.zshrc and nowhere else.
+environment from your login shell (zsh -l -i, so ~/.zshenv, ~/.zprofile and
+~/.zshrc are all read). Keys live in your shell profile and nowhere else.
 
 Zero third-party dependencies: raw JSON-RPC 2.0 over stdin/stdout, stdlib only.
 """
@@ -45,7 +46,7 @@ CREDENTIAL_VARS = (
 )
 
 # Named libraries are matched by pattern rather than listed, so adding a new
-# ZOTERO_<NAME>_LIBRARY_ID to ~/.zshrc needs no change here.
+# ZOTERO_<NAME>_LIBRARY_ID to your shell profile needs no change here.
 CREDENTIAL_VAR_SUFFIXES = ("_LIBRARY_ID", "_LIBRARY_TYPE")
 
 
@@ -73,10 +74,12 @@ def log(msg: str) -> None:
 
 def hydrate_env_from_login_shell() -> None:
     """
-    GUI-launched processes on macOS do not source ~/.zshrc, so a server spawned
+    GUI-launched processes on macOS do not source the shell profile, so a server spawned
     by the Claude desktop app starts with a bare environment. Run the user's
     login shell once, harvest its environment, and merge in anything we're
-    missing. This is what makes ~/.zshrc the single source of truth for keys.
+    missing. A login + interactive zsh reads ~/.zshenv, ~/.zprofile and ~/.zshrc,
+    so a key set in any of them is picked up; the profile is the single source of
+    truth for keys.
 
     Explicitly-set variables win, so an `env` block in the MCP client config
     still overrides the shell profile.
@@ -290,11 +293,12 @@ TOOLS = [
             "Items, so the merge is lossless (native merge keeps only the master's field "
             "values and never groups across item types).\n"
             "Subcommands: scan COLLECTION_KEY [--prep] | find \"TITLE\" | prep \"TITLE\" "
-            "[--dry-run] | prep --keys K1,K2,K3.\n"
+            "| prep --keys K1,K2,K3. Pass --library NAME (e.g. --library SLR; run "
+            "zotero `libraries` to list names) to pick the library; --library-id overrides.\n"
             "`prep` unions metadata across copies, gap-fills from OpenAlex, and normalizes "
-            "item types with orig-type:/orig-date: lineage tags. It writes to Zotero."
+            "item types with orig-type:/orig-date: lineage tags. DRY-RUN unless --commit."
         ),
-        "inputSchema": _args_schema('["find", "Attention is all you need"]'),
+        "inputSchema": _args_schema('["--library", "SLR", "find", "Attention is all you need"]'),
     },
     {
         "name": "zotero_upgrade_version",
@@ -321,11 +325,12 @@ TOOLS = [
         "description": (
             "Convert Zotero items' PDF attachments into TXT child attachments, so each "
             "item ends up with both. TXT is far cheaper to read downstream than PDF.\n"
-            "Flags: --collection KEY[,KEY...] | --items KEY[,KEY...] | --limit N | --dry-run.\n"
+            "Flags: --library NAME (e.g. SLR) | --collection KEY[,KEY...] | --items KEY[,KEY...] "
+            "| --limit N | --commit (DRY-RUN by default).\n"
             "Idempotent (skips items that already have a .txt). ALWAYS test with "
             "--limit 1 before a full run."
         ),
-        "inputSchema": _args_schema('["--collection", "ABCD1234", "--limit", "1"]'),
+        "inputSchema": _args_schema('["--library", "SLR", "--collection", "ABCD1234", "--limit", "1"]'),
     },
     {
         "name": "arxiv_fetch",

@@ -21,10 +21,15 @@ Commands:
 
 Options: --commit (WRITE — default is DRY-RUN)  --dry-run  --target <itemType>  --no-openalex  --force
 
-Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works), ZOTERO_LIBRARY_ID, ZOTERO_LIBRARY_TYPE(group|user).
+Library: --library NAME (e.g. SLR, user) picks a library from the zotero skill's registry
+(~/.config/claude-zotero/libraries.yml plus ZOTERO_<NAME>_LIBRARY_ID env vars).
+--library-id / --library-type override it. With neither, ZOTERO_LIBRARY_ID is used.
+
+Env: ZOTERO_API_KEY_RW (writes; legacy ZOTERO_API_KEY still works).
 """
 import argparse
 import difflib
+import importlib.util
 import json
 import os
 import re
@@ -33,12 +38,12 @@ import urllib.parse
 import urllib.request
 import urllib.error
 from collections import defaultdict
+from pathlib import Path
 
-KEY = (os.environ.get("ZOTERO_API_KEY_RW") or os.environ.get("ZOTERO_API_KEY") or os.environ.get("ZOTERO_API_KEY_RO", ""))
-LIB = os.environ["ZOTERO_LIBRARY_ID"]
-LT = os.environ.get("ZOTERO_LIBRARY_TYPE", "group")
-BASE = f"https://api.zotero.org/{'groups' if LT.startswith('g') else 'users'}/{LIB}"
-H = {"Zotero-API-Key": KEY, "Zotero-API-Version": "3"}
+# Set by configure() once the library is resolved — never at import, so --help
+# and argument errors work without any Zotero environment.
+BASE = ""
+H = {}
 RANK = {"journalArticle": 4, "conferencePaper": 3, "bookSection": 2, "report": 2, "preprint": 1}
 SKIP = {"attachment", "note", "annotation"}
 
@@ -49,6 +54,57 @@ try:
     HAVE_OA = True
 except Exception:
     HAVE_OA = False
+
+
+def _zotero_module():
+    """The sibling zotero skill's zotero.py (for its library registry), or None."""
+    here = Path(__file__).resolve().parent
+    for p in (os.environ.get("ZOTERO_PY"),
+              here.parent.parent / "zotero" / "scripts" / "zotero.py",
+              Path("~/.claude/skills/zotero/scripts/zotero.py").expanduser()):
+        if p and Path(p).is_file():
+            # A real import, not runpy: it reuses cached bytecode, which matters
+            # when the file is mutmut's mutant-laden copy (~100x the size).
+            spec = importlib.util.spec_from_file_location(Path(p).stem, p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+def resolve_library(name, lib_id, lib_type):
+    """(id, type) from --library NAME / --library-id / ZOTERO_LIBRARY_ID, in that
+    order of override (an explicit id beats the named one). Exits with the
+    configured library names when nothing selects a library."""
+    named = {}
+    if name:
+        z = _zotero_module()
+        if z is None:
+            sys.exit("error: --library needs the zotero skill's zotero.py (set ZOTERO_PY), "
+                     "or pass --library-id")
+        named = z._resolve_named_library(name)
+    lid = lib_id or named.get("id") or os.environ.get("ZOTERO_LIBRARY_ID")
+    if not lid:
+        z = _zotero_module()
+        known = ", ".join(sorted(z._load_registry())) if z else ""
+        sys.exit("error: no library selected. Pass --library NAME "
+                 f"(configured: {known or 'none'}) or --library-id ID.")
+    # Flag choices and registry types are already lower case; only the env var isn't.
+    ltype = (lib_type or named.get("type")
+             or os.environ.get("ZOTERO_LIBRARY_TYPE", "group").lower())
+    if not str(lid).isdigit():
+        sys.exit(f"error: library id must be numeric, got {lid!r}")
+    if ltype not in ("group", "user"):
+        sys.exit(f"error: library type must be 'group' or 'user', got {ltype!r}")
+    return str(lid), ltype
+
+
+def configure(lib_id, lib_type):
+    global BASE, H
+    key = (os.environ.get("ZOTERO_API_KEY_RW") or os.environ.get("ZOTERO_API_KEY")
+           or os.environ.get("ZOTERO_API_KEY_RO", ""))
+    BASE = f"https://api.zotero.org/{'groups' if lib_type == 'group' else 'users'}/{lib_id}"
+    H = {"Zotero-API-Key": key, "Zotero-API-Version": "3"}
 
 
 def api(method, path, body=None, headers=None):
@@ -367,13 +423,21 @@ def cmd_prep(a):
                   "Done. All records now share identical metadata + type — run Zotero 'Merge Items' safely."))
 
 
-def main():
+def build_parser():
     ap = argparse.ArgumentParser()
+    # The library flags are also accepted after the subcommand; SUPPRESS keeps
+    # the subparser from clobbering a value given before it.
+    lib = argparse.ArgumentParser(add_help=False)
+    for parser, default in ((ap, None), (lib, argparse.SUPPRESS)):
+        parser.add_argument("--library", default=default,
+                            help="library name from the zotero registry (e.g. SLR, user)")
+        parser.add_argument("--library-id", default=default, help="numeric library id (overrides --library)")
+        parser.add_argument("--library-type", default=default, choices=["group", "user"])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    pf = sub.add_parser("find")
+    pf = sub.add_parser("find", parents=[lib])
     pf.add_argument("title")
     pf.set_defaults(func=cmd_find)
-    pp = sub.add_parser("prep")
+    pp = sub.add_parser("prep", parents=[lib])
     pp.add_argument("title", nargs="?", default="")
     pp.add_argument("--keys", default="")
     pp.add_argument("--target", default="")
@@ -382,7 +446,7 @@ def main():
     pp.add_argument("--no-openalex", action="store_true")
     pp.add_argument("--force", action="store_true")
     pp.set_defaults(func=cmd_prep)
-    ps2 = sub.add_parser("scan")
+    ps2 = sub.add_parser("scan", parents=[lib])
     ps2.add_argument("collection", help="Zotero collection KEY to scan for dup groups")
     ps2.add_argument("--prep", action="store_true", help="also prep every group found")
     ps2.add_argument("--target", default="")
@@ -390,7 +454,14 @@ def main():
     ps2.add_argument("--commit", action="store_true", help="actually write (default: dry-run, no writes)")
     ps2.add_argument("--no-openalex", action="store_true")
     ps2.set_defaults(func=cmd_scan)
-    a = ap.parse_args()
+    return ap
+
+
+def main():
+    a = build_parser().parse_args()
+    lib_id, lib_type = resolve_library(a.library, a.library_id, a.library_type)
+    configure(lib_id, lib_type)
+    print(f"library: {lib_type} {lib_id}", file=sys.stderr)
     a.func(a)
 
 

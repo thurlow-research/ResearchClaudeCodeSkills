@@ -14,11 +14,20 @@ and its published journal/conference version never appear as duplicates at all.
 complete* metadata and the *same* item type. Then the merge can't drop anything.
 
 ## Setup
-Env: `ZOTERO_API_KEY`, `ZOTERO_LIBRARY_ID`, `ZOTERO_LIBRARY_TYPE` (`group`|`user`).
+Env: `ZOTERO_API_KEY_RW` (a **WRITE** key; legacy `ZOTERO_API_KEY` still works).
 Optional: `OPENALEX_MAILTO` — enables OpenAlex gap-filling (via the `openalex` skill).
 
+**Pick the library with `--library NAME`** (e.g. `--library SLR`, `--library user`), the
+same names the `zotero` skill uses: its registry (`~/.config/claude-zotero/libraries.yml`
+plus `ZOTERO_<NAME>_LIBRARY_ID` env vars, `ZOTERO_USER_ID` for the personal library).
+`--library-id ID` / `--library-type group|user` override it. With neither, the legacy
+`ZOTERO_LIBRARY_ID` / `ZOTERO_LIBRARY_TYPE` are used; with nothing set it exits and lists
+the configured names. The flags work before or after the subcommand.
+`--library` needs the `zotero` skill installed alongside (it reuses its registry code);
+`--library-id` doesn't.
+
 ## Commands
-Invoke with `python3 scripts/merge_prep.py <cmd>`:
+Invoke with `python3 scripts/merge_prep.py --library NAME <cmd>`:
 
 | Command | What it does |
 |---|---|
@@ -46,14 +55,14 @@ merge API endpoint — merging stays a client action; this skill only preps.)
 ## Recipes
 ```
 # see what would consolidate
-python3 scripts/merge_prep.py find "MetaGPT: meta programming for a multi-agent collaborative framework"
+python3 scripts/merge_prep.py --library SLR find "MetaGPT: meta programming for a multi-agent collaborative framework"
 
-# preview then apply
-python3 scripts/merge_prep.py prep "Attention is all you need" --dry-run
-python3 scripts/merge_prep.py prep "Attention is all you need"
+# preview (the default), then apply
+python3 scripts/merge_prep.py --library SLR prep "Attention is all you need"
+python3 scripts/merge_prep.py --library SLR prep "Attention is all you need" --commit
 
 # titles differ (OCR/caps/variant) — specify the records yourself
-python3 scripts/merge_prep.py prep --keys AUS8GZVE,JAHHFHPN,H2BEFSP9
+python3 scripts/merge_prep.py --library SLR prep --keys AUS8GZVE,JAHHFHPN,H2BEFSP9
 ```
 
 ## Notes
