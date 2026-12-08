@@ -47,9 +47,22 @@ H = {}
 RANK = {"journalArticle": 4, "conferencePaper": 3, "bookSection": 2, "report": 2, "preprint": 1}
 SKIP = {"attachment", "note", "annotation"}
 
+def _openalex_dir(here=None):
+    """The openalex skill's scripts dir: the sibling skill first (so Codex,
+    Antigravity and other installs work), then ~/.claude/skills. None if neither."""
+    here = Path(here or __file__).resolve().parent
+    for d in (here.parent.parent / "openalex" / "scripts",
+              Path("~/.claude/skills/openalex/scripts").expanduser()):
+        if (d / "openalex.py").is_file():
+            return d
+    return None
+
+
 # optional OpenAlex enrichment via the openalex skill
+_OA_DIR = _openalex_dir()
+if _OA_DIR:
+    sys.path.insert(0, str(_OA_DIR))
 try:
-    sys.path.insert(0, os.path.expanduser("~/.claude/skills/openalex/scripts"))
     import openalex
     HAVE_OA = True
 except Exception:
